@@ -112,6 +112,32 @@
         <button onclick="showPage('dashboard')" class="btn-secondary">Kembali</button>
       </section>
 
+      <!-- TARIK -->
+      <section id="tarik" class="hidden card">
+        <h3 style="color:var(--primary);">Tarik Saldo</h3>
+        <input type="text" id="norek" placeholder="Nomor Rekening" />
+        <input type="number" id="jumlah-tarik" placeholder="Jumlah Poin" />
+        <button onclick="submitTarik()" class="btn-success">Ajukan</button>
+        <button onclick="showPage('dashboard')" class="btn-secondary">Kembali</button>
+      </section>
+
+      <!-- TRANSFER -->
+      <section id="transfer" class="hidden card">
+        <h3 style="color:var(--primary);">Transfer Poin</h3>
+        <input type="text" id="tujuan-hp" placeholder="Nomor HP Tujuan" />
+        <input type="number" id="jumlah-transfer" placeholder="Jumlah Poin" />
+        <button onclick="submitTransfer()" class="btn-success">Kirim</button>
+        <button onclick="showPage('dashboard')" class="btn-secondary">Kembali</button>
+      </section>
+
+      <!-- RIWAYAT -->
+      <section id="riwayat" class="hidden card">
+        <h3 style="color:var(--primary);">Riwayat</h3>
+        <div id="riwayat-list"></div>
+        <button onclick="exportPDF()" style="margin-top:1rem;background:#ff6d00;">Unduh PDF</button>
+        <button onclick="showPage('dashboard')" class="btn-secondary">Kembali</button>
+      </section>
+
       <!-- PROFIL -->
       <section id="profil" class="hidden card">
         <h3 style="color:var(--primary);">Profil</h3>
@@ -121,6 +147,13 @@
           <p id="nohp-user" style="color:#666;"></p>
         </div>
         <button onclick="logout()" class="btn-danger">Keluar</button>
+        <button onclick="showPage('dashboard')" class="btn-secondary">Kembali</button>
+      </section>
+
+      <!-- ADMIN -->
+      <section id="admin" class="hidden card">
+        <h3 style="color:var(--primary);">Admin Panel</h3>
+        <div id="admin-stats"></div>
         <button onclick="showPage('dashboard')" class="btn-secondary">Kembali</button>
       </section>
 
@@ -135,9 +168,9 @@
   </div>
 
   <script>
-    // GANTI DENGAN CONFIG FIREBASE KAMU
+    // === GANTI DENGAN CONFIG FIREBASE KAMU ===
     const firebaseConfig = {
-    apiKey: "AIzaSyCPO90oNePE9fOOMhs88c6fuvgndL0V6XY",
+      apiKey: "AIzaSyCPO90oNePE9fOOMhs88c6fuvgndL0V6XY",
     authDomain: "bank-sampah-digital-51101.firebaseapp.com",
     projectId: "bank-sampah-digital-51101",
     storageBucket: "bank-sampah-digital-51101.firebasestorage.app",
@@ -153,8 +186,13 @@
     let currentUser = null;
     let userDocRef = null;
 
+    // === INISIALISASI ===
     window.onload = () => {
-      window.recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', { size: 'invisible' });
+      // Buat recaptcha
+      window.recaptchaVerifier = new firebase.auth.RecaptchaVerifier('recaptcha-container', {
+        size: 'invisible'
+      });
+
       auth.onAuthStateChanged(user => {
         if (user) {
           currentUser = user;
@@ -167,9 +205,11 @@
       });
     };
 
+    // === LOGIN DENGAN OTP ===
     function sendOTP() {
       const phone = document.getElementById('phone').value.trim();
       if (!phone) return alert('Masukkan nomor HP!');
+
       const appVerifier = window.recaptchaVerifier;
       auth.signInWithPhoneNumber('+62' + phone.slice(1), appVerifier)
         .then(confirmationResult => {
@@ -177,7 +217,10 @@
           document.getElementById('otp').classList.remove('hidden');
           document.getElementById('verify-btn').classList.remove('hidden');
           notify('OTP dikirim!');
-        }).catch(err => alert('Gagal kirim OTP. Coba lagi.'));
+        }).catch(err => {
+          console.error(err);
+          alert('Gagal kirim OTP. Coba lagi.');
+        });
     }
 
     function verifyOTP() {
@@ -186,25 +229,33 @@
         currentUser = result.user;
         userDocRef = db.collection('users').doc(result.user.uid);
         checkUserExists();
-      }).catch(err => alert('OTP salah!'));
+      }).catch(err => {
+        alert('OTP salah!');
+      });
     }
 
     function checkUserExists() {
       userDocRef.get().then(doc => {
         if (!doc.exists) {
+          // Buat user baru
           const nama = prompt('Nama lengkap:');
           userDocRef.set({
             nama: nama || 'User',
             nohp: currentUser.phoneNumber,
             saldo: 0,
             riwayat: [],
+            isAdmin: false,
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
+          }).then(() => {
+            loadUserData();
           });
+        } else {
+          loadUserData();
         }
-        loadUserData();
       });
     }
 
+    // === LOAD DATA ===
     function loadUserData() {
       userDocRef.onSnapshot(doc => {
         const data = doc.data();
@@ -212,11 +263,18 @@
         document.getElementById('nama-user').textContent = data.nama;
         document.getElementById('nohp-user').textContent = data.nohp;
         document.getElementById('initial').textContent = data.nama.charAt(0).toUpperCase();
+        renderRiwayat(data.riwayat);
+        renderRecent(data.riwayat);
+        if (data.isAdmin) showPage('admin');
       });
     }
 
+    // === TRANSAKSI ===
     function addTransaction(tipe, deskripsi, jumlah) {
-      const trans = { tipe, deskripsi, jumlah, date: new Date().toLocaleString('id-ID') };
+      const trans = {
+        tipe, deskripsi, jumlah,
+        date: new Date().toLocaleString('id-ID')
+      };
       userDocRef.update({
         saldo: firebase.firestore.FieldValue.increment(jumlah),
         riwayat: firebase.firestore.FieldValue.arrayUnion(trans)
@@ -233,9 +291,54 @@
       showPage('dashboard');
     }
 
+    function submitTarik() {
+      const jumlah = parseInt(document.getElementById('jumlah-tarik').value);
+      userDocRef.get().then(doc => {
+        if (doc.data().saldo < jumlah) return alert('Saldo kurang!');
+        addTransaction('tarik', `Tarik ke rekening`, -jumlah);
+        showPage('dashboard');
+      });
+    }
+
+    function submitTransfer() {
+      const tujuan = document.getElementById('tujuan-hp').value;
+      const jumlah = parseInt(document.getElementById('jumlah-transfer').value);
+      if (!jumlah) return alert('Masukkan jumlah!');
+      addTransaction('transfer', `Ke ${tujuan}`, -jumlah);
+      showPage('dashboard');
+    }
+
+    // === RIWAYAT ===
+    function renderRiwayat(riwayat) {
+      const list = document.getElementById('riwayat-list');
+      list.innerHTML = riwayat.map(t => `
+        <div class="transaction-item">
+          <div>${t.deskripsi}<br><small style="color:#999">${t.date}</small></div>
+          <div class="${t.jumlah > 0 ? 'positive' : 'negative'}">
+            ${t.jumlah > 0 ? '+' : ''}${t.jumlah}
+          </div>
+        </div>
+      `).join('') || '<p style="text-align:center;color:#999;">Belum ada transaksi</p>';
+    }
+
+    function renderRecent(riwayat) {
+      const list = document.getElementById('recent-transactions');
+      const recent = riwayat.slice(0, 3);
+      list.innerHTML = recent.map(t => `
+        <div class="transaction-item">
+          <div>${t.deskripsi}</div>
+          <div class="${t.jumlah > 0 ? 'positive' : 'negative'}">${t.jumlah > 0 ? '+' : ''}${t.jumlah}</div>
+        </div>
+      `).join('') || '<p style="color:#999;text-align:center;">Belum ada</p>';
+    }
+
+    // === NAVIGASI ===
     function showPage(id) {
       document.querySelectorAll('section').forEach(s => s.classList.add('hidden'));
       document.getElementById(id).classList.remove('hidden');
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+      const map = {dashboard:0, riwayat:1, qris:2, profil:3};
+      if (map[id] !== undefined) document.querySelectorAll('.nav-item')[map[id]].classList.add('active');
     }
 
     function logout() {
@@ -248,6 +351,15 @@
       n.textContent = msg;
       document.body.appendChild(n);
       setTimeout(() => n.remove(), 3000);
+    }
+
+    function exportPDF() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      doc.text('Laporan Bank Sampah', 105, 20, {align:'center'});
+      doc.text(`User: ${currentUser.phoneNumber}`, 20, 35);
+      // ... tambah data riwayat
+      doc.save('laporan.pdf');
     }
   </script>
 </body>
